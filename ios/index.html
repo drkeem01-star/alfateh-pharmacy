@@ -50,19 +50,6 @@ label{font-size:13px;display:flex;flex-direction:column;gap:4px}.form{display:gr
 .bcRes button:hover{background:#eef5f1}
 @media print{body>*{display:none}#printArea{display:block}}
 </style>
-
-<style id="alfateh-ios-fullscreen">
-html,body{width:100%!important;max-width:100%!important;min-height:100dvh;margin:0;padding:0;overflow-x:hidden}
-body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
-header,#nav,nav{max-width:100vw;overflow-x:auto;-webkit-overflow-scrolling:touch}
-#main,main,.panel{max-width:100vw;box-sizing:border-box}
-table{display:block;max-width:100vw;overflow-x:auto;-webkit-overflow-scrolling:touch}
-input,select,textarea{font-size:16px!important;max-width:100%}
-button{min-height:40px}
-.menuDrop{max-width:96vw!important}
-#alfIosInstall{position:fixed;inset-inline:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:99999;background:#3730a3;color:#fff;border-radius:14px;padding:12px 14px;font:15px/1.7 system-ui;box-shadow:0 8px 30px rgba(0,0,0,.35)}
-#alfIosInstall button{background:#fff;color:#3730a3;border:0;border-radius:9px;padding:6px 14px;font-weight:700}
-</style>
 <script>
 (function(){
   if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
@@ -342,12 +329,21 @@ function addSupplier(){const n=$("#supName").value.trim();if(!n)return alert("ا
 S.suppliers.push({id:uid(),name:n,phone:$("#supPhone").value.trim(),notes:$("#supNotes").value.trim()});save();render();}
 function delSupplier(id){if(confirm("حذف المورد؟")){S.suppliers=S.suppliers.filter(s=>s.id!==id);save();render();}}
 function vWash(){
-  const days=+($("#washDays")?.value||90);
+  const rawDays=($("#washDays")||{}).value;
+  let days=rawDays!==undefined&&String(rawDays).trim()!==""
+    ?parseInt((window.__alfArDigits?window.__alfArDigits(rawDays):rawDays),10)
+    :(window.__washDays!==undefined?window.__washDays:90);
+  if(!isFinite(days)||days<0)days=90;
+  window.__washDays=days;
+  const expired=(window.__alfExpired?window.__alfExpired():[]);
   const list=S.products.filter(p=>p.stock>0&&daysTo(p.expiry)<=days).sort((a,b)=>a.expiry<b.expiry?-1:1);
   const groups={};list.forEach(p=>{const k=p.supplier||"بدون مورد محدد";(groups[k]=groups[k]||[]).push(p);});
   $("#main").innerHTML=`<div class="panel"><h3>المنتهيات وقرب الانتهاء حسب المورد (Washout)</h3>
-  <div class="row"><label>خلال أيام<input id="washDays" type="number" value="${days}" style="width:90px"></label>
+  <div class="row"><label>خلال أيام<input id="washDays" type="text" inputmode="numeric" dir="ltr" value="${days}" style="width:90px" onkeydown="if(event.key==='Enter'){event.preventDefault();render();}"></label>
+  <button class="ghost" title="إنقاص يوم" onclick="document.getElementById('washDays').value=Math.max(0,(parseInt(window.__alfArDigits(document.getElementById('washDays').value),10)||0)-1);render()">−</button>
+  <button class="ghost" title="زيادة يوم" onclick="document.getElementById('washDays').value=(parseInt(window.__alfArDigits(document.getElementById('washDays').value),10)||0)+1;render()">+</button>
   <button class="act" onclick="render()">عرض</button><button class="ghost" onclick="exportWash(${days})">تصدير CSV</button>
+  <button class="danger" onclick="alfDeleteExpired()">🗑 حذف الأصناف المنتهية الصلاحية (${expired.length}) — للمدير</button>
   <span>الإجمالي: ${num(list.length)} صنف بقيمة ${money(list.reduce((a,p)=>a+p.stock*p.sell,0))}</span></div>
   ${Object.entries(groups).map(([g,items])=>`<h4>${esc(g)} — ${items.length} صنف — ${money(items.reduce((a,p)=>a+p.stock*p.sell,0))}</h4>
   <table><tr><th>الصنف</th><th>الكود</th><th>الكمية</th><th>الانتهاء</th><th>القيمة بيع</th><th>القيمة شراء</th></tr>
@@ -2998,7 +2994,7 @@ window.vPos=function(){
   <div class="tblWrap posCart"><table class="dense" id="posCartTable">
   <tr><th>م</th><th>اسم الصنف</th><th>عبوة</th><th>جزء</th><th>سعر</th><th>وحدة</th><th>خصم</th><th>ضريبة</th><th>الآن</th><th>م جمهور</th><th>الصلاحية</th><th>حد</th></tr>
   ${cart.map((l,i)=>{const p=S.products.find(x=>x.id===l.pid)||{};
-    return `<tr data-cartrow="${i}"><td>${i+1}</td><td>${esc(l.name)}</td>
+    return `<tr data-cartrow="${i}"><td>${i+1}</td><td>${esc(l.name)}<br><button class="ghost small alfEditDataBtn" style="margin-top:2px" title="تعديل بيانات الصنف: الرصيد وعدد الشرائط والسعر والصلاحية" onclick="event.stopPropagation();alfQuickEdit(${l.pid})">✏ تعديل البيانات</button></td>
     <td><input type="number" step="any" min="0" value="${packsOf(l)}" style="width:62px"
       onchange="titanCartQty(${i},'علبة',this.value)"></td>
     <td><input type="number" step="any" min="0" value="${partsOf(l)}" style="width:62px"
@@ -3166,7 +3162,7 @@ window.vBuy=function(){
     </table></div>`:""}
   <div class="tblWrap posCart"><table class="dense">
   <tr><th>م</th><th>اسم الصنف</th><th>عبوة</th><th>جزء</th><th>رف</th><th>سعر</th><th>وحدة</th><th>ضريبة</th><th>خصم ص</th><th>بونص</th><th>خصم ض</th><th>م صيدلي</th><th>م جمهور</th><th>الصلاحية</th><th></th></tr>
-  ${buyLines.map((l,i)=>{const c=buyLineCalc(l);return `<tr><td>${i+1}</td><td>${esc(l.name)}</td>
+  ${buyLines.map((l,i)=>{const c=buyLineCalc(l);return `<tr><td>${i+1}</td><td>${esc(l.name)}<br><button class="ghost small alfEditDataBtn" style="margin-top:2px" title="تعديل بيانات الصنف: الرصيد وعدد الشرائط والسعر والصلاحية" onclick="event.stopPropagation();alfQuickEdit(${l.pid})">✏ تعديل البيانات</button></td>
     <td><input type="number" step="any" value="${packsOf(l)}" style="width:60px" onchange="titanBuyLine(${i},'qty',this.value)"></td>
     <td><input type="number" step="any" value="${partsOf(l)}" style="width:60px" onchange="titanBuyLine(${i},'partsQty',this.value)"></td>
     <td><input value="${esc(l.shelf||"")}" style="width:48px" onchange="titanBuyLine(${i},'shelf',this.value)"></td>
@@ -6334,10 +6330,7 @@ async function activationScreen(st){
   const d=overlay(`<h3>الفاتح — التفعيل</h3>
   <p>${st.state==="expired"?"انتهى اشتراكك ومهلة السماح.":"انتهت التجربة المجانية (أسبوع كامل)."}
   بياناتك محفوظة كما هي ولن تضيع؛ فعّل البرنامج للمتابعة.</p>
-  <p><b>لطلب كود تفعيل للبرنامج تواصل مع الدعم الفني</b></p>
-  <p>واتساب / اتصال: <a href="https://wa.me/201100198140" target="_blank" rel="noopener"><b dir="ltr">01100198140</b></a>
- </p>
-  <p>رقم جهازك (أرسله للدعم الفني للحصول على كود التفعيل):</p>
+  <p>رقم جهازك (أرسله لصاحب البرنامج للحصول على كود التفعيل):</p>
   <p style="font-size:20px;font-weight:800;letter-spacing:1px" dir="ltr">${deviceId}</p>
   <div class="row"><button class="ghost" id="actCopy">نسخ رقم الجهاز</button>
   <a class="ghost" style="padding:7px 13px;border-radius:3px" target="_blank" rel="noopener"
@@ -11345,10 +11338,8 @@ function licenseBox(mode){
     }
     main.innerHTML='<div class="panel"><h3>'+title+'</h3><p>'+esc(state)+'</p>'+
       (st&&st.deviceId?'<p>رقم الجهاز: <b dir="ltr">'+esc(st.deviceId)+'</b></p>':"")+
-      '<p><b>لطلب كود تفعيل للبرنامج تواصل مع الدعم الفني</b></p>'+
-      '<p>واتساب / اتصال: <a href="https://wa.me/'+WA_INTL+
-      '" target="_blank" rel="noopener"><b dir="ltr">'+WA+'</b></a>'+
-      '</p>'+
+      '<p>للحصول على كود التفعيل أو التجديد تواصل واتساب: <a href="https://wa.me/'+WA_INTL+
+      '" target="_blank" rel="noopener"><b>'+WA+'</b></a></p>'+
       (st&&st.state!=="licensed"?'<div class="row"><button class="act" onclick="alfOpenActivation()">إدخال كود التفعيل</button></div>':"")+
       '</div>';
   };
@@ -13591,283 +13582,433 @@ window.__buyPriceScroll={fieldOf,scrollSnapshot,scrollRestore};
 
 </script>
 <script>
-/* ===== النسخة التجارية: نوع المنشأة + سجل أدوية الجداول + أقسام المستشفى =====
-   وحدات تُفعَّل حسب نوع المنشأة (فردية/فروع/مستشفى) من «ضبط البرنامج والدعم».
-   سجل الجداول بصلاحية مقيدة: للمدير، أو بكلمة مرور المدير لغيره.
-   تنبيه: نماذج ومدد حفظ سجلات الجداول الرسمية تحتاج التحقق من أحدث
-   قرارات هيئة الدواء المصرية قبل الاعتماد الرسمي؛ هذا سجل داخلي منظم. */
+/* ===== جولة 30-12-2026: لوحة متابعة اليوم في الشريط العلوي + حذف المنتهية
+   بصلاحية المدير + إصلاح الماوس والطبقات العالقة وبحث الإعدادات بالنقر +
+   قارئ الباركود وطابعة الملصقات. كل التعديلات السابقة كما هي دون مساس. */
 (function(){
 "use strict";
-function isMgr(){try{return !window.__alfateh||window.__alfateh.isManager();}
-  catch(e){return true;}}
-function guard(label,fn){
-  if(isMgr()){fn();return;}
-  if(typeof managerPrompt==="function")managerPrompt(label,fn);
-  else alert("هذا الإجراء للمدير فقط.");
-}
-function ensureCommercial(){
-  if(!S.settings)S.settings={};
-  if(!S.settings.facilityType)S.settings.facilityType="single";
-  if(!Array.isArray(S.controlled))S.controlled=[];
-  if(!Array.isArray(S.departments))S.departments=[];
-  if(!Array.isArray(S.deptOrders))S.deptOrders=[];
-}
-ensureCommercial();
-const FACILITY={single:"صيدلية فردية",branches:"سلسلة فروع",hospital:"صيدلية مستشفى"};
-window.__facilityType=function(){ensureCommercial();return S.settings.facilityType;};
+const $id=function(id){return document.getElementById(id);};
+const A=window.__alfateh||{};
+const isMgr=function(){try{return !!A.isManager();}catch(e){return false;}};
+const logAct=function(a,d){try{A.logActivity(a,d);}catch(e){}};
+const arDigits=function(s){return String(s==null?"":s)
+  .replace(/[٠-٩]/g,function(d){return "٠١٢٣٤٥٦٧٨٩".indexOf(d);})
+  .replace(/[۰-۹]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹".indexOf(d);})
+  .replace(/٫/g,".").replace(/٬/g,"");};
+window.__alfArDigits=arDigits;
+const escH=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
 
-/* ---------- قوائم ---------- */
-try{
-  const inv=MENUS.find(m=>m[0]==="المخزون والأصناف");
-  if(inv&&!inv[1].some(i=>i[1]==="go:controlled"))
-    inv[1].push(["سجل أدوية الجداول والروشتات","go:controlled"]);
-  const cust=MENUS.find(m=>m[0]==="العملاء والتأمين");
-  if(cust&&!cust[1].some(i=>i[1]==="go:departments"))
-    cust[1].push(["أقسام المستشفى وطلباتها","go:departments"]);
-  const cfg=MENUS.find(m=>m[0]==="ضبط البرنامج والدعم");
-  if(cfg&&!cfg[1].some(i=>i[1]==="alfFacility"))
-    cfg[1].unshift(["نوع المنشأة والوحدات المفعلة","alfFacility"]);
-}catch(e){}
+/* ---------- 12-14) الماوس: لا طبقة عالقة تحجب النقر والكتابة ----------
+   السبب المشخّص: طبقات ثابتة (نوافذ modalBack فارغة أو مكررة، لوحات
+   جانبية مغلقة، اقتراحات عالقة) قد تبقى فوق الشاشة فتحجب النقر عن
+   الحقول تحتها، ولا يصل النقر أصلًا لمعالجات إغلاقها لأن هدفه الطبقة
+   نفسها. هنا: اللوحات المغلقة لا تستقبل النقر إطلاقًا، والطبقات
+   الفارغة/المخفية تُزال فورًا ودوريًا، ونقر كان محجوبًا بطبقة عالقة
+   يُعاد توجيهه للعنصر المقصود تحتها. */
+const st=document.createElement("style");st.id="alfMouseCss";
+st.textContent=
+ "#simPanel:not(.open),#ixPanel:not(.open),#safetyPanel:not(.open){"+
+ "pointer-events:none!important;visibility:hidden!important}"+
+ "#simPanel.open,#ixPanel.open,#safetyPanel.open{visibility:visible!important}"+
+ ".modalBack:empty{display:none!important}"+
+ ".modalBox{max-height:calc(100vh - 48px);overflow:auto}"+
+ ".modalBack input,.modalBack textarea,.modalBack select,.modalBack button{"+
+ "pointer-events:auto!important}"+
+ "#alfSetDrop{z-index:960!important}"+
+ "#menuDrop{z-index:950!important}"+
+ "#scanToast{pointer-events:none!important}"+
+ "body.alfPosCompact nav#nav .menuBtn{padding:2px 4px!important;font-size:10px!important}";
+document.head.appendChild(st);
 
-/* ---------- نوع المنشأة ---------- */
-window.alfFacility=function(){
-  guard("نوع المنشأة والوحدات المفعلة",function(){
-    ensureCommercial();
-    const cur=S.settings.facilityType;
-    const d=document.createElement("div");d.className="modalBack";d.id="facModal";
-    d.innerHTML='<div class="modalBox" role="dialog" aria-modal="true" style="max-width:560px">'
-      +'<h3>نوع المنشأة والوحدات المفعلة</h3>'
-      +'<p>نسخة واحدة لكل فرع، والوحدات تظهر حسب نوع المنشأة حتى لا تزحم الصيدلية الفردية. '
-      +'ربط الفروع والمزامنة عبر الإنترنت مرحلة تالية تحتاج سيرفرًا يختاره المالك؛ '
-      +'النقل بين الفروع بموافقة الطرفين متاح محليًا من «الفروع وأرصدتها ونقل الأدوية».</p>'
-      +'<div class="form">'
-      +'<label>اسم الصيدلية (على الفواتير والتقارير)<input id="facName" value="'+esc(S.settings.pharmacyName||"")+'"></label>'
-      +'<label>نوع المنشأة<select id="facType">'
-      +Object.keys(FACILITY).map(k=>'<option value="'+k+'"'+(k===cur?" selected":"")+'>'+FACILITY[k]+'</option>').join("")
-      +'</select></label></div>'
-      +'<p id="facHint" style="font-weight:700"></p>'
-      +'<div class="row" style="margin-top:10px"><button class="act" id="facSave">حفظ</button>'
-      +'<button class="ghost" id="facCancel">إلغاء</button></div></div>';
-    document.body.appendChild(d);
-    const hint=()=>{const t=d.querySelector("#facType").value;
-      d.querySelector("#facHint").textContent=
-        t==="single"?"الوحدات: بيع ومخزون ومشتريات وحسابات وجداول، دون فروع أو أقسام مستشفى.":
-        t==="branches"?"تُفعَّل: الفروع وأرصدتها ونقل الأدوية بموافقة الطرفين ومسح كل علبة.":
-        "تُفعَّل: أقسام المستشفى وطلباتها والصرف الداخلي، مع سجل الجداول.";};
-    d.querySelector("#facType").onchange=hint;hint();
-    d.querySelector("#facCancel").onclick=()=>d.remove();
-    d.querySelector("#facSave").onclick=()=>{
-      S.settings.pharmacyName=d.querySelector("#facName").value.trim()||S.settings.pharmacyName;
-      S.settings.facilityType=d.querySelector("#facType").value;
-      if(window.__alfateh&&window.__alfateh.logActivity)
-        try{window.__alfateh.logActivity("نوع المنشأة",FACILITY[S.settings.facilityType]);}catch(e){}
-      save();d.remove();render();
-      alert("حُفظ نوع المنشأة: "+FACILITY[S.settings.facilityType]);
-    };
+function purgeStaleLayers(){
+  let removed=0;
+  document.querySelectorAll(".modalBack").forEach(function(m){
+    const cs=getComputedStyle(m);
+    if(!m.textContent.trim()||cs.display==="none"||
+       cs.visibility==="hidden"||+cs.opacity===0){m.remove();removed++;}
   });
-};
-
-/* ---------- سجل أدوية الجداول ---------- */
-let ctrlQ="",ctrlFrom="",ctrlTo="";
-function ctrlRows(){
-  ensureCommercial();
-  return S.controlled.filter(r=>
-    (!ctrlQ||norm(r.item+" "+r.patient+" "+r.doctor+" "+r.prescription).includes(norm(ctrlQ)))
-    &&(!ctrlFrom||r.date>=ctrlFrom)&&(!ctrlTo||r.date<=ctrlTo));
+  /* نافذة alfOverlay مكررة: تبقى الأخيرة ذات المحتوى فقط */
+  const ovs=[...document.querySelectorAll("#alfOverlay")];
+  if(ovs.length>1)ovs.slice(0,-1).forEach(function(m){m.remove();removed++;});
+  /* اقتراحات/قوائم بلا مرساة ظاهرة */
+  const drop=$id("alfSetDrop");
+  if(drop&&!$id("alfSetInput")){drop.remove();removed++;}
+  return removed;
 }
-function vControlled(){
-  ensureCommercial();
-  const rows=ctrlRows().slice().reverse();
-  const marked=S.products.filter(p=>p.controlled);
-  $("#main").innerHTML=
-   '<div class="card"><h2>سجل أدوية الجداول والروشتات</h2>'
-  +'<p>صلاحية مقيدة: للمدير، أو بكلمة مرور المدير. لا يُسجَّل صرف دون بيانات روشتة كاملة. '
-  +'النماذج ومدد الحفظ الرسمية تُراجع مع أحدث قرارات هيئة الدواء المصرية؛ هذا سجل داخلي منظم جاهز للطباعة والمراجعة.</p>'
-  +'<div class="form">'
-  +'<label>الصنف (من المخزون)<select id="ctItem">'
-  +(S.products.length?S.products.map(p=>'<option value="'+p.id+'">'+esc(p.name)+(p.controlled?" — جدول":"")+' (رصيد '+num(p.stock)+')</option>').join("")
-                     :'<option value="">لا أصناف في المخزون بعد — استورد أو أضف صنفًا أولًا</option>')
-  +'</select></label>'
-  +'<label>الكمية المصروفة (عبوة)<input id="ctQty" type="number" min="0" step="any" value="1"></label>'
-  +'<label>اسم المريض<input id="ctPatient"></label>'
-  +'<label>رقم قومي/هاتف المريض<input id="ctPatientId"></label>'
-  +'<label>اسم الطبيب<input id="ctDoctor"></label>'
-  +'<label>رقم الروشتة<input id="ctRx"></label>'
-  +'<label>تاريخ الروشتة<input id="ctRxDate" type="date" value="'+today()+'"></label>'
-  +'<label>التشغيلة<input id="ctBatch"></label>'
-  +'<label>الصلاحية<input id="ctExpiry" type="date"></label>'
-  +'<label><input id="ctMark" type="checkbox" checked> علّم الصنف كدواء جدول</label>'
-  +'</div>'
-  +'<div class="row" style="margin-top:10px"><button class="act" onclick="alfControlledAdd()">تسجيل الصرف في السجل وخصمه من الرصيد</button>'
-  +'<button class="ghost" onclick="alfControlledPrint()">طباعة السجل</button>'
-  +'<button class="ghost" onclick="alfControlledCsv()">تصدير CSV</button></div>'
-  +'<p>أصناف معلّمة كجداول: <b>'+marked.length+'</b> — قيود السجل: <b>'+S.controlled.length+'</b></p></div>'
-  +'<div class="card"><div class="form">'
-  +'<label>بحث (صنف/مريض/طبيب/روشتة)<input id="ctQ" type="search" value="'+esc(ctrlQ)+'" oninput="alfControlledFilter()"></label>'
-  +'<label>من تاريخ<input id="ctFrom" type="date" value="'+ctrlFrom+'" onchange="alfControlledFilter()"></label>'
-  +'<label>إلى تاريخ<input id="ctTo" type="date" value="'+ctrlTo+'" onchange="alfControlledFilter()"></label>'
-  +'</div><div class="tblWrap"><table><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>المريض</th><th>الطبيب</th><th>الروشتة</th><th>التشغيلة/الصلاحية</th><th>الصارف</th><th>الرصيد بعد</th></tr>'
-  +(rows.length?rows.map(r=>'<tr><td>'+esc(r.date)+'</td><td>'+esc(r.item)+'</td><td>'+num(r.qty)+'</td><td>'
-      +esc(r.patient)+'</td><td>'+esc(r.doctor)+'</td><td>'+esc(r.prescription)
-      +(r.prescriptionDate?" ("+esc(r.prescriptionDate)+")":"")+'</td><td>'
-      +esc([r.batch,r.expiry].filter(Boolean).join(" / ")||"—")+'</td><td>'+esc(r.dispenser)
-      +'</td><td>'+num(r.stockAfter)+'</td></tr>').join("")
-    :'<tr><td colspan="9">لا قيود مطابقة</td></tr>')
-  +'</table></div></div>';
-}
-window.alfControlledFilter=function(){
-  ctrlQ=($("#ctQ")||{}).value||"";ctrlFrom=($("#ctFrom")||{}).value||"";
-  ctrlTo=($("#ctTo")||{}).value||"";
-  const q=document.getElementById("ctQ"),pos=q?q.selectionStart:0;
-  vControlled();
-  const nq=document.getElementById("ctQ");
-  if(nq){nq.focus();try{nq.setSelectionRange(pos,pos);}catch(e){}}
-};
-window.alfControlledAdd=function(){
-  guard("سجل أدوية الجداول",function(){
-    ensureCommercial();
-    const id=+((document.getElementById("ctItem")||{}).value||0);
-    const p=S.products.find(x=>x.id===id);
-    const qty=+(document.getElementById("ctQty")||{}).value||0;
-    const patient=((document.getElementById("ctPatient")||{}).value||"").trim();
-    const doctor=((document.getElementById("ctDoctor")||{}).value||"").trim();
-    const rx=((document.getElementById("ctRx")||{}).value||"").trim();
-    if(!p)return alert("اختر صنفًا من المخزون أولًا.");
-    if(!(qty>0))return alert("الكمية المصروفة يجب أن تكون أكبر من صفر.");
-    if(!patient||!doctor||!rx)
-      return alert("بيانات الروشتة ناقصة: اسم المريض واسم الطبيب ورقم الروشتة إلزامية في سجل الجداول.");
-    if(qty>p.stock&&!confirm("الكمية أكبر من الرصيد الحالي ("+num(p.stock)+"). التسجيل سيجعل الرصيد سالبًا. متابعة؟"))return;
-    if(document.getElementById("ctMark")&&document.getElementById("ctMark").checked)p.controlled=true;
-    p.stock=+(p.stock-qty).toFixed(3);
-    const rec={id:uid(),date:today(),itemId:p.id,item:p.name,qty,
-      patient,patientId:((document.getElementById("ctPatientId")||{}).value||"").trim(),
-      doctor,prescription:rx,
-      prescriptionDate:(document.getElementById("ctRxDate")||{}).value||"",
-      batch:((document.getElementById("ctBatch")||{}).value||"").trim(),
-      expiry:(document.getElementById("ctExpiry")||{}).value||"",
-      dispenser:(typeof currentUser!=="undefined"&&currentUser)?currentUser.name:"المدير",
-      stockAfter:p.stock};
-    S.controlled.push(rec);
-    if(window.__alfateh&&window.__alfateh.logActivity)
-      try{window.__alfateh.logActivity("صرف دواء جدول",p.name+" × "+qty+" — روشتة "+rx);}catch(e){}
-    save();vControlled();
-    alert("سُجّل صرف «"+p.name+"» في سجل الجداول وخُصم من الرصيد. الرصيد الآن "+num(p.stock));
-  });
-};
-window.alfControlledCsv=function(){
-  guard("تصدير سجل أدوية الجداول",function(){
-    const rows=[["التاريخ","الصنف","الكمية","المريض","رقم المريض","الطبيب","رقم الروشتة","تاريخ الروشتة","التشغيلة","الصلاحية","الصارف","الرصيد بعد"]];
-    ctrlRows().forEach(r=>rows.push([r.date,r.item,r.qty,r.patient,r.patientId||"",r.doctor,
-      r.prescription,r.prescriptionDate||"",r.batch||"",r.expiry||"",r.dispenser,r.stockAfter]));
-    download("سجل-أدوية-الجداول-"+today()+".csv",csv(rows),"text/csv;charset=utf-8");
-  });
-};
-window.alfControlledPrint=function(){
-  guard("طباعة سجل أدوية الجداول",function(){
-    const rows=ctrlRows();
-    $("#printArea").innerHTML='<div dir="rtl" style="font-family:Tahoma;padding:20px">'
-      +'<h2>'+esc(S.settings.pharmacyName||"صيدليتي")+'</h2><h3>سجل أدوية الجداول والروشتات — حتى '+esc(today())+'</h3>'
-      +'<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse">'
-      +'<tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>المريض</th><th>الطبيب</th><th>الروشتة</th><th>الصارف</th></tr>'
-      +rows.map(r=>'<tr><td>'+esc(r.date)+'</td><td>'+esc(r.item)+'</td><td>'+num(r.qty)+'</td><td>'
-        +esc(r.patient)+'</td><td>'+esc(r.doctor)+'</td><td>'+esc(r.prescription)+'</td><td>'+esc(r.dispenser)+'</td></tr>').join("")
-      +'</table><p>قيود: '+rows.length+'</p></div>';
-    window.print();
-  });
-};
+window.__alfPurgeStale=purgeStaleLayers;
+setInterval(function(){try{purgeStaleLayers();}catch(e){}},2000);
+document.addEventListener("mousedown",function(e){
+  const x=e.clientX,y=e.clientY;
+  const before=document.elementFromPoint(x,y);
+  const removed=purgeStaleLayers();
+  if(!removed||!before)return;
+  /* كان النقر محجوبًا بطبقة عالقة أُزيلت الآن: وجّهه للمقصود تحتها */
+  setTimeout(function(){
+    const t=document.elementFromPoint(x,y);
+    if(!t||t===before)return;
+    const el=t.closest?t.closest("input,textarea,select,button,a"):null;
+    if(!el)return;
+    if(/INPUT|TEXTAREA|SELECT/.test(el.tagName)){el.focus();}
+    else if(el.tagName==="BUTTON"||el.tagName==="A"){el.click();}
+  },0);
+},true);
 
-/* ---------- أقسام المستشفى ---------- */
-function vDepartments(){
-  ensureCommercial();
-  const orders=S.deptOrders.slice().reverse();
-  $("#main").innerHTML=
-   '<div class="card"><h2>أقسام المستشفى وطلباتها</h2>'
-  +'<p>طلبات الأقسام والصرف الداخلي من مخزون الصيدلية، يُخصم من الرصيد ويُسجَّل على القسم.</p>'
-  +'<div class="form"><label>قسم جديد<input id="dpName" placeholder="مثال: الطوارئ"></label></div>'
-  +'<div class="row" style="margin-top:8px"><button class="act" onclick="alfDeptAdd()">إضافة قسم</button></div>'
-  +'<div class="form" style="margin-top:14px">'
-  +'<label>القسم<select id="dpSel">'
-  +(S.departments.length?S.departments.map(d=>'<option value="'+esc(d.name)+'">'+esc(d.name)+'</option>').join("")
-                        :'<option value="">أضف قسمًا أولًا</option>')
-  +'</select></label>'
-  +'<label>الصنف<select id="dpItem">'
-  +(S.products.length?S.products.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' (رصيد '+num(p.stock)+')</option>').join("")
-                     :'<option value="">لا أصناف في المخزون بعد</option>')
-  +'</select></label>'
-  +'<label>الكمية (عبوة)<input id="dpQty" type="number" min="0" step="any" value="1"></label>'
-  +'<label>ملاحظة<input id="dpNote"></label></div>'
-  +'<div class="row" style="margin-top:10px"><button class="act" onclick="alfDeptDispense()">صرف للقسم وخصم من الرصيد</button></div></div>'
-  +'<div class="card"><div class="tblWrap"><table><tr><th>التاريخ</th><th>القسم</th><th>الصنف</th><th>الكمية</th><th>الصارف</th><th>ملاحظة</th></tr>'
-  +(orders.length?orders.map(o=>'<tr><td>'+esc(o.date)+'</td><td>'+esc(o.department)+'</td><td>'
-      +esc(o.item)+'</td><td>'+num(o.qty)+'</td><td>'+esc(o.dispenser)+'</td><td>'+esc(o.note||"—")+'</td></tr>').join("")
-    :'<tr><td colspan="6">لا طلبات أقسام بعد</td></tr>')
-  +'</table></div></div>';
-}
-window.alfDeptAdd=function(){
-  ensureCommercial();
-  const name=((document.getElementById("dpName")||{}).value||"").trim();
-  if(!name)return alert("اكتب اسم القسم.");
-  if(S.departments.some(d=>norm(d.name)===norm(name)))return alert("القسم مسجل أصلًا.");
-  S.departments.push({id:uid(),name,createdAt:today()});save();vDepartments();
-};
-window.alfDeptDispense=function(){
-  ensureCommercial();
-  const dept=(document.getElementById("dpSel")||{}).value||"";
-  const p=S.products.find(x=>x.id===+((document.getElementById("dpItem")||{}).value||0));
-  const qty=+(document.getElementById("dpQty")||{}).value||0;
-  if(!dept)return alert("أضف قسمًا واختره أولًا.");
-  if(!p)return alert("اختر صنفًا من المخزون.");
-  if(!(qty>0))return alert("الكمية يجب أن تكون أكبر من صفر.");
-  if(qty>p.stock&&!confirm("الكمية أكبر من الرصيد الحالي ("+num(p.stock)+"). متابعة؟"))return;
-  p.stock=+(p.stock-qty).toFixed(3);
-  S.deptOrders.push({id:uid(),date:today(),department:dept,itemId:p.id,item:p.name,qty,
-    note:((document.getElementById("dpNote")||{}).value||"").trim(),
-    dispenser:(typeof currentUser!=="undefined"&&currentUser)?currentUser.name:"المدير"});
-  if(window.__alfateh&&window.__alfateh.logActivity)
-    try{window.__alfateh.logActivity("صرف داخلي لقسم",dept+" — "+p.name+" × "+qty);}catch(e){}
-  save();vDepartments();
-  alert("صُرف «"+p.name+"» لقسم "+dept+" وخُصم من الرصيد.");
-};
-
-/* ---------- تنقل مع تفعيل الوحدات ---------- */
-const _goCommercial=window.go;
-window.go=function(v){
-  ensureCommercial();
-  if(v==="controlled"){
-    guard("سجل أدوية الجداول",function(){
-      view="controlled";vControlled();
-      try{paintAlfChrome();}catch(e){}
-      window.scrollTo(0,0);
-    });return;
-  }
-  if(v==="departments"){
-    if(S.settings.facilityType!=="hospital"){
-      alert("أقسام المستشفى تُفعَّل عند اختيار نوع المنشأة «صيدلية مستشفى» من «ضبط البرنامج والدعم» ← «نوع المنشأة والوحدات المفعلة».");
-      return;
+/* ---------- 8) بحث الإعدادات بالنقر الحقيقي ----------
+   الاقتراحات تعمل بـmousedown أصلًا؛ نضيف click احتياطيًا إن لم
+   يُنفَّذ الاختيار لأي سبب، دون تنفيذ مزدوج. */
+document.addEventListener("click",function(e){
+  const b=e.target&&e.target.closest?e.target.closest("#alfSetDrop button"):null;
+  if(!b)return;
+  setTimeout(function(){
+    if(document.contains(b)&&$id("alfSetDrop")){
+      b.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));
     }
-    view="departments";vDepartments();
-    try{paintAlfChrome();}catch(e){}
-    window.scrollTo(0,0);return;
+  },60);
+},true);
+
+/* ---------- 9) حذف الأصناف المنتهية الصلاحية — للمدير فقط ---------- */
+function expiredList(){
+  return (S.products||[]).filter(function(p){return p.expiry&&daysTo(p.expiry)<0;});
+}
+window.__alfExpired=expiredList;
+window.alfDeleteExpired=function(){
+  const list=expiredList();
+  if(!list.length){alert("لا توجد أصناف منتهية الصلاحية في المخزون.");return;}
+  const withStock=list.filter(function(p){return p.stock>0;});
+  const zeroStock=list.length-withStock.length;
+  const qty=withStock.reduce(function(a,p){return a+p.stock;},0);
+  const valSell=withStock.reduce(function(a,p){return a+p.stock*p.sell;},0);
+  const valCost=withStock.reduce(function(a,p){return a+p.stock*p.cost;},0);
+  const old=$id("alfExpOverlay");if(old)old.remove();
+  const d=document.createElement("div");
+  d.id="alfExpOverlay";d.className="modalBack";d.style.zIndex=1000;
+  d.innerHTML='<div class="modalBox" role="dialog" aria-modal="true" style="max-width:640px">'+
+    "<h3>🗑 حذف الأصناف المنتهية الصلاحية — للمدير فقط</h3>"+
+    "<p>سيُحذف نهائيًا <b>"+list.length+" صنف</b> منتهي الصلاحية"+
+    (zeroStock?" (منها "+zeroStock+" رصيده صفر)":"")+
+    "، بإجمالي رصيد <b>"+num(qty)+"</b> عبوة، قيمته بسعر البيع <b>"+money(valSell)+
+    "</b> وبسعر الشراء <b>"+money(valCost)+"</b>.</p>"+
+    '<div style="max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px">'+
+    list.slice(0,60).map(function(p){
+      return "<div>"+escH(p.name)+" — رصيد "+num(p.stock)+" — انتهى "+escH(p.expiry)+"</div>";
+    }).join("")+(list.length>60?"<div>… و"+(list.length-60)+" صنفًا آخر</div>":"")+"</div>"+
+    '<p class="sub">الحذف لا يمكن التراجع عنه؛ خذ نسخة احتياطية أولًا إن أردت. '+
+    "يُسجَّل الحذف في سجل النشاط بالعدد والقيمة.</p>"+
+    '<div class="row" style="margin-top:10px">'+
+    '<button class="danger" id="alfExpOk">تأكيد حذف '+list.length+" صنف منتهٍ</button>"+
+    '<button class="ghost" id="alfExpCancel">إلغاء</button></div></div>';
+  document.body.appendChild(d);
+  d.addEventListener("mousedown",function(e){if(e.target===d)d.remove();});
+  $id("alfExpCancel").onclick=function(){d.remove();};
+  $id("alfExpOk").onclick=function(){
+    const doDelete=function(){
+      const ids=new Set(list.map(function(p){return p.id;}));
+      S.products=S.products.filter(function(p){return !ids.has(p.id);});
+      logAct("حذف أصناف منتهية الصلاحية",
+        list.length+" صنف، رصيد "+qty+"، قيمة بيع "+valSell.toFixed(2)+
+        " ج، قيمة شراء "+valCost.toFixed(2)+" ج — "+
+        list.slice(0,10).map(function(p){return p.name;}).join("، "));
+      save();d.remove();
+      alert("حُذف "+list.length+" صنف منتهي الصلاحية بقيمة بيع "+money(valSell)+
+        "، وسُجّل في سجل النشاط.");
+      if(typeof render==="function")render();
+    };
+    /* المدير ينفّذ مباشرة؛ غير المدير يُطلب منه كلمة سر المدير */
+    if(typeof managerPrompt==="function")managerPrompt("حذف الأصناف المنتهية الصلاحية",doDelete);
+    else if(isMgr())doDelete();
+    else alert("حذف الأصناف المنتهية للمدير فقط.");
+  };
+};
+
+/* ---------- 15) قارئ الباركود وطابعة الملصقات ---------- */
+function labelSettings(){
+  if(!S.settings)S.settings={};
+  if(!S.settings.labelPrint||typeof S.settings.labelPrint!=="object")
+    S.settings.labelPrint={};
+  const L=S.settings.labelPrint;
+  const def={printer:"",widthMm:50,heightMm:30,columns:1,copies:1,
+    showName:true,showPrice:true,showExpiry:true,showCode:true};
+  Object.keys(def).forEach(function(k){if(L[k]===undefined)L[k]=def[k];});
+  return L;
+}
+/* Code39 — ترميز قياسي تقرأه قارئات وطابعات الملصقات عمومًا */
+const C39={"0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn",
+ "4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn",
+ "9":"nnwwnnwnn","A":"wnnnnwnnw","B":"nnwnnwnnw","C":"wnwnnwnnn","D":"nnnnwwnnw",
+ "E":"wnnnwwnnn","F":"nnwnwwnnn","G":"nnnnnwwnw","H":"wnnnnwwnn","I":"nnwnnwwnn",
+ "J":"nnnnwwwnn","K":"wnnnnnnww","L":"nnwnnnnww","M":"wnwnnnnwn","N":"nnnnwnnww",
+ "O":"wnnnwnnwn","P":"nnwnwnnwn","Q":"nnnnnnwww","R":"wnnnnnwwn","S":"nnwnnnwwn",
+ "T":"nnnnwnwwn","U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw",
+ "Y":"wwnnwnnnn","Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
+ "$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"};
+function code39Svg(code,heightMm){
+  const clean=String(code||"").toUpperCase().split("")
+    .filter(function(c){return C39[c]&&c!=="*";}).join("");
+  if(!clean)return "";
+  const text="*"+clean+"*";
+  let x=0;const rects=[];
+  const narrow=1,wide=2.6,gap=1;
+  for(const ch of text){
+    const pat=C39[ch];
+    for(let i=0;i<9;i++){
+      const w=pat[i]==="w"?wide:narrow;
+      if(i%2===0)rects.push('<rect x="'+x.toFixed(1)+'" y="0" width="'+w+
+        '" height="100" fill="#000"/>');
+      x+=w;
+    }
+    x+=gap;
   }
-  if(v==="branches"&&S.settings.facilityType==="single"){
-    alert("الفروع تُفعَّل عند اختيار نوع المنشأة «سلسلة فروع» أو «صيدلية مستشفى» من «ضبط البرنامج والدعم» ← «نوع المنشأة والوحدات المفعلة».");
-    return;
+  return '<svg viewBox="0 0 '+x.toFixed(1)+' 100" preserveAspectRatio="none" '+
+    'style="width:92%;height:'+(heightMm||10)+'mm;display:block;margin:1mm auto">'+
+    rects.join("")+"</svg>";
+}
+function labelHtml(p,L){
+  const code=String(p.barcode||p.id||"");
+  return '<div style="box-sizing:border-box;width:'+L.widthMm+"mm;height:"+L.heightMm+
+    'mm;border:1px dashed #999;padding:1.5mm;overflow:hidden;font-family:Tahoma;'+
+    'text-align:center;page-break-inside:avoid;display:inline-block;vertical-align:top">'+
+    (L.showName?'<div style="font-weight:800;font-size:11px;line-height:1.25">'+
+      escH(p.name)+"</div>":"")+
+    code39Svg(code,Math.max(6,L.heightMm*0.34))+
+    (L.showCode?'<div dir="ltr" style="font-size:10px;letter-spacing:1px">'+
+      escH(code)+"</div>":"")+
+    (L.showPrice?'<div style="font-weight:800;font-size:12px">'+money(p.sell)+"</div>":"")+
+    (L.showExpiry&&p.expiry?'<div style="font-size:10px">الصلاحية: '+
+      escH(p.expiry)+"</div>":"")+"</div>";
+}
+function printLabels(products,copies){
+  const L=labelSettings();
+  const items=[];
+  products.forEach(function(p){
+    for(let i=0;i<(copies||L.copies||1);i++)items.push(labelHtml(p,L));
+  });
+  let page=$id("alfLabelPage");
+  if(!page){page=document.createElement("style");page.id="alfLabelPage";
+    document.head.appendChild(page);}
+  page.textContent="@media print{@page{size:"+(L.widthMm*L.columns)+"mm "+
+    L.heightMm+"mm;margin:0}}";
+  $id("printArea").innerHTML='<div dir="rtl" style="font-family:Tahoma;line-height:0">'+
+    items.join("")+"</div>";
+  window.print();
+}
+/* طباعة ملصق من شاشة الأصناف: بالإعدادات المحفوظة، دون prompt() */
+window.printLabel=function(id){
+  const p=(S.products||[]).find(function(x){return x.id===id;});
+  if(!p)return;
+  printLabels([p],labelSettings().copies);
+};
+window.alfDevices=function(){
+  const L=labelSettings();
+  const old=$id("alfDevOverlay");if(old)old.remove();
+  const d=document.createElement("div");
+  d.id="alfDevOverlay";d.className="modalBack";d.style.zIndex=1000;
+  d.innerHTML='<div class="modalBox" role="dialog" aria-modal="true" style="max-width:880px">'+
+    "<h3>قارئ الباركود وطابعة الملصقات</h3>"+
+    "<h4>١) قارئ الباركود — اختبار القراءة</h4>"+
+    '<p class="sub">أغلب القارئات تعمل كلوحة مفاتيح: تكتب الرقم ثم Enter. '+
+    "ضع المؤشر في خانة الاختبار وامسح أي علبة؛ يظهر الرقم المقروء والصنف المطابق فورًا. "+
+    "إن ظهر الرقم بحروف عربية غريبة فالقارئ مضبوط على لغة لوحة مختلفة، "+
+    "وإن لم يصل Enter بعد الرقم ففعّل خيار «إضافة Enter» من كتيب القارئ (باركود الإعداد في دليله).</p>"+
+    '<div class="row"><input id="alfScanTest" dir="ltr" autocomplete="off" '+
+    'placeholder="امسح هنا للاختبار…" style="flex:1;min-width:200px">'+
+    '<button class="ghost" id="alfScanFocus">تركيز خانة الاختبار</button></div>'+
+    '<div id="alfScanResult" style="margin:8px 0;font-weight:700"></div>'+
+    '<div id="alfScanLog" class="sub"></div>'+
+    "<h4>٢) طابعة الملصقات — الإعدادات</h4>"+
+    '<div id="alfPrinters" class="sub">جارٍ البحث عن الطابعات المعرفة على الجهاز…</div>'+
+    '<div class="form">'+
+    '<label>الطابعة المفضلة (اختياري)<input id="alfPrName" value="'+escH(L.printer)+'"></label>'+
+    '<label>عرض الملصق (مم)<input id="alfPrW" type="text" inputmode="numeric" dir="ltr" value="'+L.widthMm+'"></label>'+
+    '<label>ارتفاع الملصق (مم)<input id="alfPrH" type="text" inputmode="numeric" dir="ltr" value="'+L.heightMm+'"></label>'+
+    '<label>عدد الأعمدة<input id="alfPrCols" type="text" inputmode="numeric" dir="ltr" value="'+L.columns+'"></label>'+
+    '<label>عدد النسخ لكل صنف<input id="alfPrCopies" type="text" inputmode="numeric" dir="ltr" value="'+L.copies+'"></label>'+
+    '<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="alfPrName2" '+(L.showName?"checked":"")+'> إظهار الاسم</label>'+
+    '<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="alfPrPrice" '+(L.showPrice?"checked":"")+'> إظهار السعر</label>'+
+    '<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="alfPrExp" '+(L.showExpiry?"checked":"")+'> إظهار الصلاحية</label>'+
+    '<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="alfPrCode" '+(L.showCode?"checked":"")+'> إظهار رقم الكود</label>'+
+    "</div>"+
+    '<div class="row" style="margin-top:8px">'+
+    '<button class="act" id="alfPrSave">حفظ إعدادات الملصقات</button>'+
+    '<button class="ghost" id="alfPrPreview">معاينة</button>'+
+    '<button class="ghost" id="alfPrTest">طباعة تجريبية</button>'+
+    '<button class="ghost" id="alfDevClose">إغلاق</button></div>'+
+    '<div id="alfPrPreviewBox" style="margin-top:10px"></div>'+
+    '<p class="sub">حدود صريحة: البرنامج لا يستطيع التعرف تلقائيًا على نوع القارئ أو '+
+    "طابعة الملصقات ولا ضبط إعداداتهما الداخلية (لغة القارئ، حرارة الطباعة، معايرة الورق)؛ "+
+    "هذه تُضبط من كتيب الجهاز أو تعريفه على نظام التشغيل. ما يفعله البرنامج: يستقبل قراءة "+
+    "أي قارئ يعمل كلوحة مفاتيح، ويطبع ملصقات بمقاسك على أي طابعة معرفة على الجهاز "+
+    "تختارها من نافذة طباعة النظام، بترميز Code39 القياسي.</p>"+
+    "</div>";
+  document.body.appendChild(d);
+  d.addEventListener("mousedown",function(e){if(e.target===d)d.remove();});
+  $id("alfDevClose").onclick=function(){d.remove();};
+  const scanInp=$id("alfScanTest"),scanRes=$id("alfScanResult"),scanLog=$id("alfScanLog");
+  const scans=[];
+  function showScan(code){
+    code=String(code||"").trim();if(!code)return;
+    const rev=code.split("").reverse().join("");
+    let p=(S.products||[]).find(function(x){return String(x.barcode)===code;});
+    let note="";
+    if(!p){p=(S.products||[]).find(function(x){return String(x.barcode)===rev;});
+      if(p)note=" (وصل معكوسًا وتم التعرف عليه)";}
+    if(!p&&typeof filteredProducts==="function"){
+      const r=filteredProducts(code);if(r&&r.length)p=r[0];}
+    scanRes.innerHTML="الرقم المقروء: <b dir=\"ltr\">"+escH(code)+"</b>"+note+"<br>"+
+      (p?"الصنف: <b>"+escH(p.name)+"</b> — السعر "+money(p.sell)+
+         " — الرصيد "+num(p.stock)+" — الصلاحية "+escH(p.expiry||"—")
+        :"لا صنف مطابق لهذا الرقم في المخزون بعد — يمكن ربطه بصنف من «تعريف باركود علبة على صنف».");
+    scans.unshift(code+(p?" ← "+p.name:" ← غير معروف"));
+    scanLog.innerHTML="آخر القراءات:<br>"+scans.slice(0,6).map(escH).join("<br>");
+    logAct("اختبار قارئ باركود",code+(p?" — "+p.name:" — غير معروف"));
   }
-  return _goCommercial(v);
+  scanInp.addEventListener("keydown",function(e){
+    if(e.key==="Enter"){e.preventDefault();e.stopPropagation();
+      showScan(scanInp.value);scanInp.value="";scanInp.focus();}
+  });
+  $id("alfScanFocus").onclick=function(){scanInp.focus();};
+  setTimeout(function(){scanInp.focus();},60);
+  function readSettings(){
+    const numOr=function(id,def){const v=parseFloat(arDigits($id(id).value));
+      return isFinite(v)&&v>0?v:def;};
+    L.printer=$id("alfPrName").value.trim();
+    L.widthMm=numOr("alfPrW",50);L.heightMm=numOr("alfPrH",30);
+    L.columns=Math.max(1,Math.round(numOr("alfPrCols",1)));
+    L.copies=Math.max(1,Math.round(numOr("alfPrCopies",1)));
+    L.showName=$id("alfPrName2").checked;L.showPrice=$id("alfPrPrice").checked;
+    L.showExpiry=$id("alfPrExp").checked;L.showCode=$id("alfPrCode").checked;
+    return L;
+  }
+  function sampleProduct(){
+    return (S.products||[]).find(function(p){return p.barcode;})||
+      {name:"صنف تجريبي للملصق",barcode:"123456789012",sell:25,expiry:"2027-12-31"};
+  }
+  $id("alfPrSave").onclick=function(){
+    readSettings();save();
+    alert("حُفظت إعدادات الملصقات: "+L.widthMm+"×"+L.heightMm+" مم، "+
+      L.columns+" عمود، "+L.copies+" نسخة.");
+  };
+  $id("alfPrPreview").onclick=function(){
+    readSettings();
+    $id("alfPrPreviewBox").innerHTML=
+      '<div style="line-height:0">'+labelHtml(sampleProduct(),L)+"</div>";
+  };
+  $id("alfPrTest").onclick=function(){
+    readSettings();save();
+    printLabels([sampleProduct()],1);
+  };
+  /* الطابعات المعرفة على الجهاز (نسخة سطح المكتب) */
+  const box=$id("alfPrinters");
+  if(window.desktop&&typeof window.desktop.listPrinters==="function"){
+    window.desktop.listPrinters().then(function(list){
+      if(!list||!list.length){box.textContent=
+        "لم يجد البرنامج طابعات معرفة على هذا الجهاز؛ عرّف طابعة الملصقات في نظام التشغيل أولًا ثم أعد فتح هذه الشاشة.";return;}
+      box.innerHTML="الطابعات المعرفة على الجهاز: "+
+        list.map(function(p){return "<b>"+escH(p.name)+"</b>"+
+          (p.isDefault?" (الافتراضية)":"");}).join("، ")+
+        ". اختر طابعة الملصقات من نافذة طباعة النظام عند الطباعة التجريبية.";
+    }).catch(function(){box.textContent=
+      "تعذر جلب قائمة الطابعات؛ اختر الطابعة من نافذة طباعة النظام عند الطباعة.";});
+  }else{
+    box.textContent="نسخة المتصفح لا تستطيع سرد طابعات الجهاز؛ اختر طابعة الملصقات من نافذة طباعة النظام عند الطباعة التجريبية.";
+  }
 };
-const _renderCommercial=window.render;
-window.render=function(){
-  if(typeof view!=="undefined"&&view==="controlled"){vControlled();return;}
-  if(typeof view!=="undefined"&&view==="departments"){vDepartments();return;}
-  return _renderCommercial.apply(this,arguments);
+
+/* مبيعات فائتة: نموذج داخل البرنامج بدل prompt() غير المدعوم */
+window.alfLostFromPos=function(){
+  const old=$id("alfLostOverlay");if(old)old.remove();
+  const d=document.createElement("div");
+  d.id="alfLostOverlay";d.className="modalBack";d.style.zIndex=1000;
+  d.innerHTML='<div class="modalBox" role="dialog" aria-modal="true" style="max-width:520px">'+
+    "<h3>مبيعات فائتة — العميل لم يجد طلبه</h3>"+
+    '<div class="form"><label>الصنف الذي طلبه العميل<input id="alfLostItem" value="'+
+      escH(typeof query!=="undefined"?query.pos||"":"")+'"></label>'+
+    '<label>اسم العميل (اختياري)<input id="alfLostCust"></label>'+
+    '<label>رقم هاتف/واتساب العميل (اختياري)<input id="alfLostPhone" dir="ltr"></label></div>'+
+    '<div class="row" style="margin-top:10px"><button class="act" id="alfLostOk">تسجيل</button>'+
+    '<button class="ghost" id="alfLostCancel">إلغاء</button></div></div>';
+  document.body.appendChild(d);
+  d.addEventListener("mousedown",function(e){if(e.target===d)d.remove();});
+  $id("alfLostCancel").onclick=function(){d.remove();};
+  $id("alfLostOk").onclick=function(){
+    const item=$id("alfLostItem").value.trim();if(!item){
+      alert("اكتب اسم الصنف الذي طلبه العميل.");return;}
+    S.lostSales.push({id:uid(),date:today(),item:item,
+      customer:$id("alfLostCust").value.trim(),
+      phone:$id("alfLostPhone").value.trim(),done:false,
+      user:(typeof currentUser!=="undefined"&&currentUser)?currentUser.name:""});
+    logAct("مبيعات فائتة",item);save();d.remove();
+    alert("سُجّلت المبيعة الفائتة في سجل المبيعات الفائتة؛ سيظهر تنبيه عند وصول الصنف.");
+    if(typeof render==="function")render();
+  };
+  setTimeout(function(){const i=$id("alfLostItem");if(i){i.focus();i.select();}},60);
 };
-const _menuActCommercial=window.menuAct;
-window.menuAct=function(id){
-  if(id==="alfFacility")return window.alfFacility();
-  return _menuActCommercial(id);
-};
-window.__commercial={ensureCommercial,vControlled,vDepartments,
-  get controlled(){ensureCommercial();return S.controlled;}};
+
+/* ---------- 10+11) لوحة متابعة اليوم: زر مستقل قبل نقطة البيع ----------
+   نُقلت إليها بنود المتابعة من قوائمها القديمة (لا تكرار):
+   التقرير اليومي من «التقارير والمتابعة»، إغلاق اليوم من «الخزينة
+   والحسابات»، قرب الانتهاء وحركة صنف واحتياجات الشراء من «المخزون
+   والأصناف»، وخرجت «لوحة متابعة اليوم» من داخل «نقطة البيع». */
+function moveItem(fromGroup,label){
+  const g=(window.MENUS||[]).find(function(m){return m[0]===fromGroup;});
+  if(!g)return null;
+  const i=g[1].findIndex(function(it){return it[0]===label;});
+  if(i<0)return null;
+  return g[1].splice(i,1)[0];
+}
+function setupDashMenu(){
+  if(window.__alfDashMenu||!window.MENUS)return;
+  window.__alfDashMenu=true;
+  moveItem("نقطة البيع","لوحة متابعة اليوم");
+  const daily=moveItem("التقارير والمتابعة","التقرير اليومي وتحديث الأسعار")||
+    ["التقرير اليومي وتحديث الأسعار","go:dailyReport"];
+  const close=moveItem("الخزينة والحسابات","إغلاق اليوم")||
+    ["إغلاق اليوم","dayClose"];
+  const wash=moveItem("المخزون والأصناف","قرب الانتهاء والمنتهي")||
+    ["قرب الانتهاء والمنتهي","go:wash"];
+  const moves=moveItem("المخزون والأصناف","سجل حركة صنف")||
+    ["سجل حركة صنف","go:moves","Shift+F8"];
+  const short=moveItem("المخزون والأصناف","احتياجات الشراء حسب سرعة البيع")||
+    ["احتياجات الشراء حسب سرعة البيع","go:short","Shift+F3"];
+  /* دمج أنواع ورق الباركود في شاشة الأجهزة الجديدة */
+  moveItem("ضبط البرنامج والدعم","أنواع ورق الباركود المتوافق");
+  const dash=["لوحة متابعة اليوم",[
+    ["ملخص اليوم ولوحته","go:dash","F12"],
+    ["فواتير البيع المحفوظة","alfSavedSales"],
+    ["فواتير الشراء المحفوظة","alfSavedBuys"],
+    daily,close,wash,
+    ["حذف الأصناف المنتهية الصلاحية","alfDeleteExpired"],
+    [short[0]+" (النواقص)",short[1],short[2]],
+    ["سجل المبيعات الفائتة","go:lostsale"],
+    ["فلوس هتضيع — صلاحية ورواكد","go:moneyloss"],
+    ["حركة دواء — "+moves[0],moves[1],moves[2]]
+  ]];
+  window.MENUS.unshift(dash);
+  const setG=window.MENUS.find(function(m){return m[0]==="ضبط البرنامج والدعم";});
+  if(setG&&!setG[1].some(function(it){return it[1]==="alfDevices";})){
+    const i=setG[1].findIndex(function(it){return it[1]==="printSettings";});
+    setG[1].splice(i>=0?i+1:setG[1].length,0,
+      ["قارئ الباركود وطابعة الملصقات","alfDevices"]);
+  }
+}
+setupDashMenu();
+const _menuAct=window.menuAct;
+if(typeof _menuAct==="function"&&!_menuAct.__alfDash){
+  const wrapped=function(id){
+    if(id==="alfSavedSales"){window.alfInvoices("sale");return;}
+    if(id==="alfSavedBuys"){window.alfInvoices("buy");return;}
+    if(id==="alfDeleteExpired"){window.alfDeleteExpired();return;}
+    if(id==="alfDevices"){window.alfDevices();return;}
+    return _menuAct.apply(this,arguments);
+  };
+  wrapped.__alfDash=true;window.menuAct=wrapped;
+}
+setTimeout(function(){
+  try{purgeStaleLayers();}catch(e){}
+  try{if(typeof render==="function"&&typeof view!=="undefined")render();}catch(e){}
+},350);
+window.__alfFollowup={purge:purgeStaleLayers,expired:expiredList,
+  labelSettings:labelSettings,code39:code39Svg};
 })();
 
 </script>
@@ -14305,7 +14446,7 @@ window.__alfCursorRoot={closeModals:closeModals,focusAfterNav:focusAfterNav};
 if(window.__alfStripUnits)return;
 window.__alfStripUnits=true;
 var UNIT='شريط';
-var MIGRATION_FLAG='__alfRealStripUnits20261230';
+var MIGRATION_FLAG='__alfRealStripUnits20261231v2';
 var DATA_FLAG='__alfTitanData20261230';
 
 function latinDigits(s){
@@ -14370,7 +14511,7 @@ function applyRealUnits(){
       if(entry)u=entry.units;
       if(u>0){
         result.matched++;
-        if(doUnits&&+p.unitsPerPack!==u){p.unitsPerPack=u;result.changed++;}
+        if(doUnits&&+p.unitsPerPack!==u){p.unitsPerPack=u;result.changed++;if(p.stripPrice!==undefined&&p.stripPrice!==null&&+p.sell>0)p.stripPrice=Math.round((+p.sell/u)*100)/100;}
       }else result.unmatched++;
       if(doData&&entry){
         /* باركود العلبة الحقيقي: يُدمج مع أي ربط يدوي سابق ولا يلغيه */
@@ -14624,6 +14765,420 @@ window.__alfStripUnitsApi={
   applyRealUnits:applyRealUnits,
   migration:migrated
 };
+})();
+
+</script>
+<script>
+/* ===== سعر الشريط يتغيّر تلقائيًا مع عدد الشرائط =====
+   طلب عبد الكريم 2026-12-31: في تطبيق الموبايل عند تعديل عدد وحدات
+   الصنف لا يتغيّر السعر تلقائيًا. السبب: سعر الشريط المحفوظ صراحة
+   (stripPrice) كان يبقى كما هو عند تغيير عدد الشرائط في العبوة،
+   فيُباع الجزء بالسعر القديم.
+   الإصلاح: أي تعديل في «عدد الشرائط في العبوة» أو «سعر بيع العبوة»
+   في بطاقة الصنف أو التعديل السريع أو إنشاء صنف بالباركود يعيد حساب
+   «سعر الشريط» فورًا = سعر العبوة ÷ عدد الشرائط، ويظهر في الخانة
+   قبل الحفظ. إن عدّل المستخدم سعر الشريط يدويًا بعد ذلك يبقى تعديله.
+   وعند الحفظ تُحدَّث سطور الفواتير المفتوحة للصنف نفسه بعدد الشرائط
+   والسعر الجديدين. لا يمس الرصيد ولا سعر بيع العبوة نفسه. */
+(function(){
+'use strict';
+if(window.__alfStripPriceAuto)return;
+window.__alfStripPriceAuto=true;
+
+var PAIRS=[
+  {upp:'pf_upp',sell:'pf_sell',strip:'pf_strip'},
+  {upp:'qeUpp',sell:'qeSell',strip:'qeStrip'},
+  {upp:'bcUpp',sell:'bcSell',strip:'bcStrip'}
+];
+function num(v){
+  var s=String(v==null?'':v)
+    .replace(/[٠-٩]/g,function(c){return String(c.charCodeAt(0)-0x660);})
+    .replace(/[۰-۹]/g,function(c){return String(c.charCodeAt(0)-0x6f0);})
+    .replace(/[٫,]/g,'.').replace(/[^0-9.\-]/g,'');
+  var n=parseFloat(s);
+  return isFinite(n)?n:0;
+}
+function stripValue(sell,upp){
+  if(!(sell>0)||!(upp>=1))return null;
+  return Math.round((sell/upp)*100)/100;
+}
+function recompute(pair){
+  var uppEl=document.getElementById(pair.upp);
+  var sellEl=document.getElementById(pair.sell);
+  var stripEl=document.getElementById(pair.strip);
+  if(!uppEl||!sellEl||!stripEl)return null;
+  var v=stripValue(num(sellEl.value),Math.round(num(uppEl.value)));
+  if(v===null)return null;
+  stripEl.value=String(v);
+  stripEl.dataset.alfStripAutoVal=String(v);
+  stripEl.dataset.alfStripAutoDirty='1';
+  return v;
+}
+function pairFor(id){
+  for(var i=0;i<PAIRS.length;i++)
+    if(PAIRS[i].upp===id||PAIRS[i].sell===id)return PAIRS[i];
+  return null;
+}
+/* تعديل عدد الشرائط أو سعر العبوة (كتابة أو أزرار +/− أو أسهم)
+   يعيد حساب سعر الشريط فورًا في نفس الخانة. */
+document.addEventListener('input',function(e){
+  var t=e.target;
+  if(!t||!t.id)return;
+  var pair=pairFor(t.id);
+  if(pair)recompute(pair);
+},true);
+document.addEventListener('change',function(e){
+  var t=e.target;
+  if(!t||!t.id)return;
+  var pair=pairFor(t.id);
+  if(pair)recompute(pair);
+},true);
+
+/* قبل الحفظ: إن كان عدد الشرائط/السعر عُدّلا ولم يعدّل المستخدم
+   سعر الشريط يدويًا بعدهما، نثبّت القيمة المحسوبة في الخانة حتى
+   يحفظها مسار الحفظ الأصلي كما هي. */
+function settle(pair){
+  var stripEl=document.getElementById(pair.strip);
+  if(!stripEl||stripEl.dataset.alfStripAutoDirty!=='1')return;
+  if(String(stripEl.value)!==stripEl.dataset.alfStripAutoVal)return;
+  recompute(pair);
+}
+/* سطور الفواتير المفتوحة للصنف نفسه تأخذ عدد الشرائط والسعر الجديدين */
+function syncOpenLines(p){
+  if(!p)return;
+  var upp=Math.max(1,+p.unitsPerPack||1);
+  var strip=(p.stripPrice!==undefined&&p.stripPrice!==null)
+    ?+p.stripPrice:stripValue(+p.sell||0,upp);
+  function fix(lines){
+    (lines||[]).forEach(function(l){
+      if(l&&+l.pid===+p.id){
+        l.upp=upp;l.price=+p.sell||0;
+        if(strip!==null&&strip!==undefined)l.stripPrice=strip;
+      }
+    });
+  }
+  try{if(typeof cart!=='undefined')fix(cart);}catch(e){}
+  try{if(typeof buyLines!=='undefined')fix(buyLines);}catch(e){}
+  try{
+    if(typeof drafts!=='undefined')(drafts||[]).forEach(function(d){fix(d&&d.cart);});
+  }catch(e){}
+  try{
+    if(typeof buyDrafts!=='undefined')(buyDrafts||[]).forEach(function(d){fix(d&&d.lines);});
+  }catch(e){}
+}
+function wrapSave(name,pair,getProduct){
+  var orig=window[name];
+  if(typeof orig!=='function'||orig.__alfStripPriceAuto)return;
+  var wrapped=function(){
+    try{settle(pair);}catch(e){}
+    var before=null;
+    try{before=getProduct&&getProduct.apply(null,arguments);}catch(e){}
+    var r=orig.apply(this,arguments);
+    try{
+      var p=(getProduct&&getProduct.apply(null,arguments))||before;
+      if(p){syncOpenLines(p);if(typeof save==='function')save();}
+    }catch(e){}
+    return r;
+  };
+  wrapped.__alfStripPriceAuto=true;
+  window[name]=wrapped;
+}
+wrapSave('saveProduct',PAIRS[0],function(){
+  var idEl=document.getElementById('pf_id');
+  var id=idEl?+idEl.value||0:0;
+  if(typeof S==='undefined'||!S||!Array.isArray(S.products))return null;
+  return id?S.products.find(function(x){return +x.id===id;}):S.products[0];
+});
+wrapSave('alfQuickSave',PAIRS[1],function(id){
+  if(typeof S==='undefined'||!S||!Array.isArray(S.products))return null;
+  return S.products.find(function(x){return +x.id===+id;});
+});
+window.__alfStripPriceAutoApi={
+  marker:'alf-strip-price-auto-20261231',
+  recompute:function(){PAIRS.forEach(recompute);},
+  stripValue:stripValue
+};
+})();
+
+</script>
+<script>
+/* ===== النسخة التجارية: نوع المنشأة + سجل أدوية الجداول + أقسام المستشفى =====
+   وحدات تُفعَّل حسب نوع المنشأة (فردية/فروع/مستشفى) من «ضبط البرنامج والدعم».
+   سجل الجداول بصلاحية مقيدة: للمدير، أو بكلمة مرور المدير لغيره.
+   تنبيه: نماذج ومدد حفظ سجلات الجداول الرسمية تحتاج التحقق من أحدث
+   قرارات هيئة الدواء المصرية قبل الاعتماد الرسمي؛ هذا سجل داخلي منظم. */
+(function(){
+"use strict";
+function isMgr(){try{return !window.__alfateh||window.__alfateh.isManager();}
+  catch(e){return true;}}
+function guard(label,fn){
+  if(isMgr()){fn();return;}
+  if(typeof managerPrompt==="function")managerPrompt(label,fn);
+  else alert("هذا الإجراء للمدير فقط.");
+}
+function ensureCommercial(){
+  if(!S.settings)S.settings={};
+  if(!S.settings.facilityType)S.settings.facilityType="single";
+  if(!Array.isArray(S.controlled))S.controlled=[];
+  if(!Array.isArray(S.departments))S.departments=[];
+  if(!Array.isArray(S.deptOrders))S.deptOrders=[];
+}
+ensureCommercial();
+const FACILITY={single:"صيدلية فردية",branches:"سلسلة فروع",hospital:"صيدلية مستشفى"};
+window.__facilityType=function(){ensureCommercial();return S.settings.facilityType;};
+
+/* ---------- قوائم ---------- */
+try{
+  const inv=MENUS.find(m=>m[0]==="المخزون والأصناف");
+  if(inv&&!inv[1].some(i=>i[1]==="go:controlled"))
+    inv[1].push(["سجل أدوية الجداول والروشتات","go:controlled"]);
+  const cust=MENUS.find(m=>m[0]==="العملاء والتأمين");
+  if(cust&&!cust[1].some(i=>i[1]==="go:departments"))
+    cust[1].push(["أقسام المستشفى وطلباتها","go:departments"]);
+  const cfg=MENUS.find(m=>m[0]==="ضبط البرنامج والدعم");
+  if(cfg&&!cfg[1].some(i=>i[1]==="alfFacility"))
+    cfg[1].unshift(["نوع المنشأة والوحدات المفعلة","alfFacility"]);
+}catch(e){}
+
+/* ---------- نوع المنشأة ---------- */
+window.alfFacility=function(){
+  guard("نوع المنشأة والوحدات المفعلة",function(){
+    ensureCommercial();
+    const cur=S.settings.facilityType;
+    const d=document.createElement("div");d.className="modalBack";d.id="facModal";
+    d.innerHTML='<div class="modalBox" role="dialog" aria-modal="true" style="max-width:560px">'
+      +'<h3>نوع المنشأة والوحدات المفعلة</h3>'
+      +'<p>نسخة واحدة لكل فرع، والوحدات تظهر حسب نوع المنشأة حتى لا تزحم الصيدلية الفردية. '
+      +'ربط الفروع والمزامنة عبر الإنترنت مرحلة تالية تحتاج سيرفرًا يختاره المالك؛ '
+      +'النقل بين الفروع بموافقة الطرفين متاح محليًا من «الفروع وأرصدتها ونقل الأدوية».</p>'
+      +'<div class="form">'
+      +'<label>اسم الصيدلية (على الفواتير والتقارير)<input id="facName" value="'+esc(S.settings.pharmacyName||"")+'"></label>'
+      +'<label>نوع المنشأة<select id="facType">'
+      +Object.keys(FACILITY).map(k=>'<option value="'+k+'"'+(k===cur?" selected":"")+'>'+FACILITY[k]+'</option>').join("")
+      +'</select></label></div>'
+      +'<p id="facHint" style="font-weight:700"></p>'
+      +'<div class="row" style="margin-top:10px"><button class="act" id="facSave">حفظ</button>'
+      +'<button class="ghost" id="facCancel">إلغاء</button></div></div>';
+    document.body.appendChild(d);
+    const hint=()=>{const t=d.querySelector("#facType").value;
+      d.querySelector("#facHint").textContent=
+        t==="single"?"الوحدات: بيع ومخزون ومشتريات وحسابات وجداول، دون فروع أو أقسام مستشفى.":
+        t==="branches"?"تُفعَّل: الفروع وأرصدتها ونقل الأدوية بموافقة الطرفين ومسح كل علبة.":
+        "تُفعَّل: أقسام المستشفى وطلباتها والصرف الداخلي، مع سجل الجداول.";};
+    d.querySelector("#facType").onchange=hint;hint();
+    d.querySelector("#facCancel").onclick=()=>d.remove();
+    d.querySelector("#facSave").onclick=()=>{
+      S.settings.pharmacyName=d.querySelector("#facName").value.trim()||S.settings.pharmacyName;
+      S.settings.facilityType=d.querySelector("#facType").value;
+      if(window.__alfateh&&window.__alfateh.logActivity)
+        try{window.__alfateh.logActivity("نوع المنشأة",FACILITY[S.settings.facilityType]);}catch(e){}
+      save();d.remove();render();
+      alert("حُفظ نوع المنشأة: "+FACILITY[S.settings.facilityType]);
+    };
+  });
+};
+
+/* ---------- سجل أدوية الجداول ---------- */
+let ctrlQ="",ctrlFrom="",ctrlTo="";
+function ctrlRows(){
+  ensureCommercial();
+  return S.controlled.filter(r=>
+    (!ctrlQ||norm(r.item+" "+r.patient+" "+r.doctor+" "+r.prescription).includes(norm(ctrlQ)))
+    &&(!ctrlFrom||r.date>=ctrlFrom)&&(!ctrlTo||r.date<=ctrlTo));
+}
+function vControlled(){
+  ensureCommercial();
+  const rows=ctrlRows().slice().reverse();
+  const marked=S.products.filter(p=>p.controlled);
+  $("#main").innerHTML=
+   '<div class="card"><h2>سجل أدوية الجداول والروشتات</h2>'
+  +'<p>صلاحية مقيدة: للمدير، أو بكلمة مرور المدير. لا يُسجَّل صرف دون بيانات روشتة كاملة. '
+  +'النماذج ومدد الحفظ الرسمية تُراجع مع أحدث قرارات هيئة الدواء المصرية؛ هذا سجل داخلي منظم جاهز للطباعة والمراجعة.</p>'
+  +'<div class="form">'
+  +'<label>الصنف (من المخزون)<select id="ctItem">'
+  +(S.products.length?S.products.map(p=>'<option value="'+p.id+'">'+esc(p.name)+(p.controlled?" — جدول":"")+' (رصيد '+num(p.stock)+')</option>').join("")
+                     :'<option value="">لا أصناف في المخزون بعد — استورد أو أضف صنفًا أولًا</option>')
+  +'</select></label>'
+  +'<label>الكمية المصروفة (عبوة)<input id="ctQty" type="number" min="0" step="any" value="1"></label>'
+  +'<label>اسم المريض<input id="ctPatient"></label>'
+  +'<label>رقم قومي/هاتف المريض<input id="ctPatientId"></label>'
+  +'<label>اسم الطبيب<input id="ctDoctor"></label>'
+  +'<label>رقم الروشتة<input id="ctRx"></label>'
+  +'<label>تاريخ الروشتة<input id="ctRxDate" type="date" value="'+today()+'"></label>'
+  +'<label>التشغيلة<input id="ctBatch"></label>'
+  +'<label>الصلاحية<input id="ctExpiry" type="date"></label>'
+  +'<label><input id="ctMark" type="checkbox" checked> علّم الصنف كدواء جدول</label>'
+  +'</div>'
+  +'<div class="row" style="margin-top:10px"><button class="act" onclick="alfControlledAdd()">تسجيل الصرف في السجل وخصمه من الرصيد</button>'
+  +'<button class="ghost" onclick="alfControlledPrint()">طباعة السجل</button>'
+  +'<button class="ghost" onclick="alfControlledCsv()">تصدير CSV</button></div>'
+  +'<p>أصناف معلّمة كجداول: <b>'+marked.length+'</b> — قيود السجل: <b>'+S.controlled.length+'</b></p></div>'
+  +'<div class="card"><div class="form">'
+  +'<label>بحث (صنف/مريض/طبيب/روشتة)<input id="ctQ" type="search" value="'+esc(ctrlQ)+'" oninput="alfControlledFilter()"></label>'
+  +'<label>من تاريخ<input id="ctFrom" type="date" value="'+ctrlFrom+'" onchange="alfControlledFilter()"></label>'
+  +'<label>إلى تاريخ<input id="ctTo" type="date" value="'+ctrlTo+'" onchange="alfControlledFilter()"></label>'
+  +'</div><div class="tblWrap"><table><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>المريض</th><th>الطبيب</th><th>الروشتة</th><th>التشغيلة/الصلاحية</th><th>الصارف</th><th>الرصيد بعد</th></tr>'
+  +(rows.length?rows.map(r=>'<tr><td>'+esc(r.date)+'</td><td>'+esc(r.item)+'</td><td>'+num(r.qty)+'</td><td>'
+      +esc(r.patient)+'</td><td>'+esc(r.doctor)+'</td><td>'+esc(r.prescription)
+      +(r.prescriptionDate?" ("+esc(r.prescriptionDate)+")":"")+'</td><td>'
+      +esc([r.batch,r.expiry].filter(Boolean).join(" / ")||"—")+'</td><td>'+esc(r.dispenser)
+      +'</td><td>'+num(r.stockAfter)+'</td></tr>').join("")
+    :'<tr><td colspan="9">لا قيود مطابقة</td></tr>')
+  +'</table></div></div>';
+}
+window.alfControlledFilter=function(){
+  ctrlQ=($("#ctQ")||{}).value||"";ctrlFrom=($("#ctFrom")||{}).value||"";
+  ctrlTo=($("#ctTo")||{}).value||"";
+  const q=document.getElementById("ctQ"),pos=q?q.selectionStart:0;
+  vControlled();
+  const nq=document.getElementById("ctQ");
+  if(nq){nq.focus();try{nq.setSelectionRange(pos,pos);}catch(e){}}
+};
+window.alfControlledAdd=function(){
+  guard("سجل أدوية الجداول",function(){
+    ensureCommercial();
+    const id=+((document.getElementById("ctItem")||{}).value||0);
+    const p=S.products.find(x=>x.id===id);
+    const qty=+(document.getElementById("ctQty")||{}).value||0;
+    const patient=((document.getElementById("ctPatient")||{}).value||"").trim();
+    const doctor=((document.getElementById("ctDoctor")||{}).value||"").trim();
+    const rx=((document.getElementById("ctRx")||{}).value||"").trim();
+    if(!p)return alert("اختر صنفًا من المخزون أولًا.");
+    if(!(qty>0))return alert("الكمية المصروفة يجب أن تكون أكبر من صفر.");
+    if(!patient||!doctor||!rx)
+      return alert("بيانات الروشتة ناقصة: اسم المريض واسم الطبيب ورقم الروشتة إلزامية في سجل الجداول.");
+    if(qty>p.stock&&!confirm("الكمية أكبر من الرصيد الحالي ("+num(p.stock)+"). التسجيل سيجعل الرصيد سالبًا. متابعة؟"))return;
+    if(document.getElementById("ctMark")&&document.getElementById("ctMark").checked)p.controlled=true;
+    p.stock=+(p.stock-qty).toFixed(3);
+    const rec={id:uid(),date:today(),itemId:p.id,item:p.name,qty,
+      patient,patientId:((document.getElementById("ctPatientId")||{}).value||"").trim(),
+      doctor,prescription:rx,
+      prescriptionDate:(document.getElementById("ctRxDate")||{}).value||"",
+      batch:((document.getElementById("ctBatch")||{}).value||"").trim(),
+      expiry:(document.getElementById("ctExpiry")||{}).value||"",
+      dispenser:(typeof currentUser!=="undefined"&&currentUser)?currentUser.name:"المدير",
+      stockAfter:p.stock};
+    S.controlled.push(rec);
+    if(window.__alfateh&&window.__alfateh.logActivity)
+      try{window.__alfateh.logActivity("صرف دواء جدول",p.name+" × "+qty+" — روشتة "+rx);}catch(e){}
+    save();vControlled();
+    alert("سُجّل صرف «"+p.name+"» في سجل الجداول وخُصم من الرصيد. الرصيد الآن "+num(p.stock));
+  });
+};
+window.alfControlledCsv=function(){
+  guard("تصدير سجل أدوية الجداول",function(){
+    const rows=[["التاريخ","الصنف","الكمية","المريض","رقم المريض","الطبيب","رقم الروشتة","تاريخ الروشتة","التشغيلة","الصلاحية","الصارف","الرصيد بعد"]];
+    ctrlRows().forEach(r=>rows.push([r.date,r.item,r.qty,r.patient,r.patientId||"",r.doctor,
+      r.prescription,r.prescriptionDate||"",r.batch||"",r.expiry||"",r.dispenser,r.stockAfter]));
+    download("سجل-أدوية-الجداول-"+today()+".csv",csv(rows),"text/csv;charset=utf-8");
+  });
+};
+window.alfControlledPrint=function(){
+  guard("طباعة سجل أدوية الجداول",function(){
+    const rows=ctrlRows();
+    $("#printArea").innerHTML='<div dir="rtl" style="font-family:Tahoma;padding:20px">'
+      +'<h2>'+esc(S.settings.pharmacyName||"صيدليتي")+'</h2><h3>سجل أدوية الجداول والروشتات — حتى '+esc(today())+'</h3>'
+      +'<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse">'
+      +'<tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>المريض</th><th>الطبيب</th><th>الروشتة</th><th>الصارف</th></tr>'
+      +rows.map(r=>'<tr><td>'+esc(r.date)+'</td><td>'+esc(r.item)+'</td><td>'+num(r.qty)+'</td><td>'
+        +esc(r.patient)+'</td><td>'+esc(r.doctor)+'</td><td>'+esc(r.prescription)+'</td><td>'+esc(r.dispenser)+'</td></tr>').join("")
+      +'</table><p>قيود: '+rows.length+'</p></div>';
+    window.print();
+  });
+};
+
+/* ---------- أقسام المستشفى ---------- */
+function vDepartments(){
+  ensureCommercial();
+  const orders=S.deptOrders.slice().reverse();
+  $("#main").innerHTML=
+   '<div class="card"><h2>أقسام المستشفى وطلباتها</h2>'
+  +'<p>طلبات الأقسام والصرف الداخلي من مخزون الصيدلية، يُخصم من الرصيد ويُسجَّل على القسم.</p>'
+  +'<div class="form"><label>قسم جديد<input id="dpName" placeholder="مثال: الطوارئ"></label></div>'
+  +'<div class="row" style="margin-top:8px"><button class="act" onclick="alfDeptAdd()">إضافة قسم</button></div>'
+  +'<div class="form" style="margin-top:14px">'
+  +'<label>القسم<select id="dpSel">'
+  +(S.departments.length?S.departments.map(d=>'<option value="'+esc(d.name)+'">'+esc(d.name)+'</option>').join("")
+                        :'<option value="">أضف قسمًا أولًا</option>')
+  +'</select></label>'
+  +'<label>الصنف<select id="dpItem">'
+  +(S.products.length?S.products.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' (رصيد '+num(p.stock)+')</option>').join("")
+                     :'<option value="">لا أصناف في المخزون بعد</option>')
+  +'</select></label>'
+  +'<label>الكمية (عبوة)<input id="dpQty" type="number" min="0" step="any" value="1"></label>'
+  +'<label>ملاحظة<input id="dpNote"></label></div>'
+  +'<div class="row" style="margin-top:10px"><button class="act" onclick="alfDeptDispense()">صرف للقسم وخصم من الرصيد</button></div></div>'
+  +'<div class="card"><div class="tblWrap"><table><tr><th>التاريخ</th><th>القسم</th><th>الصنف</th><th>الكمية</th><th>الصارف</th><th>ملاحظة</th></tr>'
+  +(orders.length?orders.map(o=>'<tr><td>'+esc(o.date)+'</td><td>'+esc(o.department)+'</td><td>'
+      +esc(o.item)+'</td><td>'+num(o.qty)+'</td><td>'+esc(o.dispenser)+'</td><td>'+esc(o.note||"—")+'</td></tr>').join("")
+    :'<tr><td colspan="6">لا طلبات أقسام بعد</td></tr>')
+  +'</table></div></div>';
+}
+window.alfDeptAdd=function(){
+  ensureCommercial();
+  const name=((document.getElementById("dpName")||{}).value||"").trim();
+  if(!name)return alert("اكتب اسم القسم.");
+  if(S.departments.some(d=>norm(d.name)===norm(name)))return alert("القسم مسجل أصلًا.");
+  S.departments.push({id:uid(),name,createdAt:today()});save();vDepartments();
+};
+window.alfDeptDispense=function(){
+  ensureCommercial();
+  const dept=(document.getElementById("dpSel")||{}).value||"";
+  const p=S.products.find(x=>x.id===+((document.getElementById("dpItem")||{}).value||0));
+  const qty=+(document.getElementById("dpQty")||{}).value||0;
+  if(!dept)return alert("أضف قسمًا واختره أولًا.");
+  if(!p)return alert("اختر صنفًا من المخزون.");
+  if(!(qty>0))return alert("الكمية يجب أن تكون أكبر من صفر.");
+  if(qty>p.stock&&!confirm("الكمية أكبر من الرصيد الحالي ("+num(p.stock)+"). متابعة؟"))return;
+  p.stock=+(p.stock-qty).toFixed(3);
+  S.deptOrders.push({id:uid(),date:today(),department:dept,itemId:p.id,item:p.name,qty,
+    note:((document.getElementById("dpNote")||{}).value||"").trim(),
+    dispenser:(typeof currentUser!=="undefined"&&currentUser)?currentUser.name:"المدير"});
+  if(window.__alfateh&&window.__alfateh.logActivity)
+    try{window.__alfateh.logActivity("صرف داخلي لقسم",dept+" — "+p.name+" × "+qty);}catch(e){}
+  save();vDepartments();
+  alert("صُرف «"+p.name+"» لقسم "+dept+" وخُصم من الرصيد.");
+};
+
+/* ---------- تنقل مع تفعيل الوحدات ---------- */
+const _goCommercial=window.go;
+window.go=function(v){
+  ensureCommercial();
+  if(v==="controlled"){
+    guard("سجل أدوية الجداول",function(){
+      view="controlled";vControlled();
+      try{paintAlfChrome();}catch(e){}
+      window.scrollTo(0,0);
+    });return;
+  }
+  if(v==="departments"){
+    if(S.settings.facilityType!=="hospital"){
+      alert("أقسام المستشفى تُفعَّل عند اختيار نوع المنشأة «صيدلية مستشفى» من «ضبط البرنامج والدعم» ← «نوع المنشأة والوحدات المفعلة».");
+      return;
+    }
+    view="departments";vDepartments();
+    try{paintAlfChrome();}catch(e){}
+    window.scrollTo(0,0);return;
+  }
+  if(v==="branches"&&S.settings.facilityType==="single"){
+    alert("الفروع تُفعَّل عند اختيار نوع المنشأة «سلسلة فروع» أو «صيدلية مستشفى» من «ضبط البرنامج والدعم» ← «نوع المنشأة والوحدات المفعلة».");
+    return;
+  }
+  return _goCommercial(v);
+};
+const _renderCommercial=window.render;
+window.render=function(){
+  if(typeof view!=="undefined"&&view==="controlled"){vControlled();return;}
+  if(typeof view!=="undefined"&&view==="departments"){vDepartments();return;}
+  return _renderCommercial.apply(this,arguments);
+};
+const _menuActCommercial=window.menuAct;
+window.menuAct=function(id){
+  if(id==="alfFacility")return window.alfFacility();
+  return _menuActCommercial(id);
+};
+window.__commercial={ensureCommercial,vControlled,vDepartments,
+  get controlled(){ensureCommercial();return S.controlled;}};
 })();
 
 </script>
